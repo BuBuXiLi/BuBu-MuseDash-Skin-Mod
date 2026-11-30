@@ -1,28 +1,39 @@
-# BuBu 喵斯快跑换肤模组 / Muse Dash Skin Mod
+# 喵斯快跑自定义皮肤 / Muse Dash Custom Skins
 
-**BuBu 1.6.0** · 布布西里 / BuBuXiLi
+**Current release: 1.6.5** · Author: 布布西里 / BuBuXiLi
 
-## 简体中文
+为《喵斯快跑》原版角色替换材质贴图，沿用原有角色、Spine 骨架、插槽、动画和玩法。模组在 MelonLoader 中显示为 **Muse Dash Custom Skins**，最终 DLL 文件名保持 `bubu.dll`。
 
-BuBu 为《喵斯快跑》提供五套内置预设，并支持为原版角色安装玩家制作的皮肤。大厅右上角的「角色换肤」菜单支持按角色选择原版、预设或自定义皮肤。
+Texture replacement for existing Muse Dash characters. Original characters, Spine rigs, slots, animations, and gameplay remain intact. MelonLoader displays the mod as **Muse Dash Custom Skins**; the DLL filename remains `bubu.dll`.
 
-- 安装时将 `bubu.dll` 放入 `Mods`。已验证环境为 Windows Steam 版《喵斯快跑》6.8.0、MelonLoader 0.7.3 和 .NET 6。
-- 自定义皮肤使用 `Custom Skin/皮肤目录/skin.json` 和同目录的 PNG。启动游戏后选择皮肤并点击「应用」。更新 DLL 不会覆盖这个目录。
-- 内置资源包含 14 张预设 PNG。首次升级时，若 DLL 同目录有旧版 `bubu.pak`，BuBu 会读取该文件并自动迁移玩家改过的图集。原 PAK 保留。
-- 换肤只在运行时替换 Unity 材质中的贴图，沿用原角色、骨架、动画和玩法。
+## Downloads / 下载
 
-## English
+- [Muse Dash Custom Skins 1.6.5 release](https://github.com/BuBuXiLi/BuBu-MuseDash-Skin-Mod/releases/tag/v1.6.5) — mod package, source archive, editor, and guide.
+- The repository history retains the original 1.6.0 binary and source snapshot; the current source tree is 1.6.5.
 
-BuBu is a skin mod for Muse Dash. It includes five built-in presets and supports community-made skins for existing characters. Open **Character Skins** from the lobby to choose the original look, a preset, or a custom skin for each character.
+## Features / 功能
 
-- Place `bubu.dll` in `Mods`. The verified setup is Muse Dash 6.8.0 on Windows Steam, MelonLoader 0.7.3, and .NET 6.
-- Put each custom skin in its own folder under `Custom Skin`, with a `skin.json` file and its PNG atlases. Select the skin after starting the game and apply it. DLL updates leave the custom skin folder intact.
-- The DLL embeds 14 preset PNGs. During an upgrade, BuBu checks for the exact file `bubu.pak` alongside the DLL and imports modified textures. The original PAK is retained.
-- The mod swaps Unity material textures at runtime and keeps the original characters, rigs, animations, and gameplay.
-源码 / Source
-本仓库以 MIT 许可证 开源，源码位于 src/。
+- Six built-in presets for five legacy characters plus El_Clear. The 1.6.5 update replaces only the El_Clear preset and its menu and picker preview.
+- Per-character choice of original appearance, built-in preset, or community skin; saved choices and the original five preference keys remain compatible.
+- Community skins installed as separate folders under the game-root `Custom Skin` directory. Updating `bubu.dll` does not overwrite these folders.
+- One-time migration checks only the exact legacy `Mods/bubu.pak` beside the DLL, imports changed known textures, preserves the original PAK, and retains the old five toggle settings.
+- The integrated `skin.json` editor generates and checks manifests for the supported schema. It does not unpack game bundles or infer unknown texture names from pixels.
 
-构建：进入 src 目录，执行 dotnet build MDSkinSwap.csproj -c Release，产物为 bin/Release/bubu.dll
-需要 .NET SDK 6.0+，以及已安装 MelonLoader 0.7.3 的游戏目录；默认查找 Steam 安装路径，可用 -p:GameDir="..." 覆盖
-详细构建说明见 src/构建说明.md
-The source code is licensed under the MIT License and lives in src/. Build it with dotnet build MDSkinSwap.csproj -c Release from that folder.
+## Installation / 安装
+
+1. Exit the game and put `Mods/bubu.dll` from the release package in the game's `Mods` directory.
+2. For a legacy installation, keep the exact `Mods/bubu.pak` until the first successful launch completes migration. Other PAK files are not scanned. The source legacy PAK is retained.
+3. Place each skin's folder, with `skin.json` and its PNGs, under `Custom Skin` in the game root. If the game was open while adding skins, restart it once.
+4. In the lobby, open **角色换肤 / Character Skins**, select a skin for the character, and choose **应用 / Apply**.
+
+## Editor / 编辑器
+
+The standalone Windows `skin.json` editor EXE is attached to the 1.6.5 release; its source is in [`tools/SkinJsonEditor/1.6.5/`](tools/SkinJsonEditor/1.6.5/). The step-by-step authoring guide is [`docs/自定义皮肤制作与安装指南-1.6.5.md`](docs/自定义皮肤制作与安装指南-1.6.5.md).
+
+独立 Windows `skin.json` 编辑器 EXE 附在 1.6.5 Release 里，源码位于 [`tools/SkinJsonEditor/1.6.5/`](tools/SkinJsonEditor/1.6.5/)。详细制作说明见 [`docs/自定义皮肤制作与安装指南-1.6.5.md`](docs/自定义皮肤制作与安装指南-1.6.5.md)。
+
+## Source and compatibility / 源码与环境
+
+The C# project and bundled preset resources are in [`src/`](src/). Build notes are in [`src/构建说明.md`](src/构建说明.md). Verified setup: Windows Steam Muse Dash 6.8.0, MelonLoader 0.7.3, and .NET 6. Other skin mods may conflict when replacing the same material.
+
+C# 工程和内置预设资源位于 [`src/`](src/)，构建说明见 [`src/构建说明.md`](src/构建说明.md)。已验证环境为 Windows Steam 版《喵斯快跑》6.8.0、MelonLoader 0.7.3、.NET 6。其他换肤模组若同时替换同一材质，可能发生覆盖冲突。
