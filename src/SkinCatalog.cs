@@ -51,6 +51,7 @@ namespace Bubu
             WriteIndented = true
         };
 
+        internal List<(string Folder,string Reason)> Failures {get;} = new();
         internal List<SkinCharacter> Characters { get; } = new()
         {
             new("neko", "NEKO", "NekoEnabled", "尾鸟绽", new[] { "char_5_neko" }),
@@ -60,7 +61,10 @@ namespace Bubu
             new("sleepy", "梦游少女", "SleepyEnabled", "黑白梦游", new[] {
                 "char_1_sleepy", "char_1_sleep_fail", "1_sleepy_main_show", "1_sleepy_main_show_hexie",
                 "1_sleepy_victory", "1_sleepy_victory_hexie" }),
-            new("amiya", "阿米娅", "AmiyaEnabled", "玉米阿米娅", new[] { "char_9_amiya" })
+            new("amiya", "阿米娅", "AmiyaEnabled", "玉米阿米娅", new[] { "char_9_amiya" }),
+            new("el-clear", "El_Clear", null, "EL=FAIL R29", new[] { "char_7_clear" }),
+            new("char_3_magic", "魔法师玛莉嘉", null, "派莓", new[] { "char_3_magic" }),
+            new("char_1_worker", "打工战士凛", null, "猫姬", new[] { "char_1_worker" })
         };
 
         internal static SkinCatalog Load(string root, string oldPack, Action<string> warn)
@@ -70,29 +74,41 @@ namespace Bubu
             var presets = ReadPresetResource("Bubu.Presets.pak", warn, optional: true) ?? baseline;
             foreach (SkinCharacter character in catalog.Characters)
             {
-                if (presets == null || character.PresetTargets.Any(target => !presets.ContainsKey(target + ".png")))
+                var textures = character.PresetTargets.Select(target =>
+                    new SkinTexture(target, ReadPresetAtlas(target, presets), null)).ToArray();
+                if (textures.Any(texture => texture.EmbeddedPng == null))
                 {
                     warn($"[Bubu] 内置预设资源缺失：{character.Name}");
                     continue;
                 }
-                var textures = character.PresetTargets
-                    .Select(target => new SkinTexture(target, presets[target + ".png"], null)).ToArray();
                 character.Skins.Add(new SkinOption(SkinOption.PresetId, character.PresetName, textures));
             }
 
             try
             {
                 Directory.CreateDirectory(root);
-                var imported = LegacySkinImport.Run(root, oldPack, baseline, catalog.Characters, warn);
+                var legacyCharacters = catalog.Characters.Where(character => character.LegacyKey != null).ToArray();
+                var imported = LegacySkinImport.Run(root, oldPack, baseline, legacyCharacters, warn);
                 foreach (SkinCharacter character in catalog.Characters)
                     character.ImportedId = imported.TryGetValue(character.Id, out string id) ? id : null;
                 catalog.LoadCustomSkins(root, warn);
             }
             catch (Exception ex)
             {
+                catalog.Failures.Add(("Custom Skin",ex.Message));
                 warn($"[Bubu] 无法访问自定义皮肤目录 {root}：{ex.Message}");
             }
             return catalog;
+        }
+
+        private static byte[] ReadPresetAtlas(string target, Dictionary<string, byte[]> presets)
+        {
+            using Stream resource = typeof(SkinCatalog).Assembly.GetManifestResourceStream($"Bubu.PresetAtlas.{target}.png");
+            if (resource == null)
+                return presets != null && presets.TryGetValue(target + ".png", out byte[] bytes) ? bytes : null;
+            using var png = new MemoryStream();
+            resource.CopyTo(png);
+            return png.ToArray();
         }
 
         private static Dictionary<string, byte[]> ReadPresetResource(string name, Action<string> warn, bool optional = false)
@@ -166,6 +182,7 @@ namespace Bubu
                 }
                 catch (Exception ex)
                 {
+                    Failures.Add((folderName,ex.Message));
                     warn($"[Bubu] 跳过皮肤 {folderName}：{ex.Message}");
                 }
             }

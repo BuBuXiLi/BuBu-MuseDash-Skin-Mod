@@ -1,306 +1,345 @@
 using System;
-using System.Collections.Generic;
 using System.IO;
-using MelonLoader;
+using Il2CppInterop.Runtime;
+using System.Linq;
+using System.Collections.Generic;
 using UnityEngine;
+using MelonLoader;
+using Object=UnityEngine.Object;
 
-namespace Bubu
-{
-    public partial class Main
-    {
-        private const float PanelWidth = 540;
-        private const float PanelHeight = 690;
-        private const float CreditsHeight = 870;
-        private const int RowsPerPage = 5;
-        private const int OptionsPerPage = 7;
-        private static readonly Color PanelColor = new(0.065f, 0.052f, 0.095f);
-        private static readonly Color CardColor = new(0.135f, 0.105f, 0.18f);
-        private static readonly Color BorderColor = new(0.33f, 0.25f, 0.38f);
-        private static readonly Color TextColor = new(0.97f, 0.93f, 0.99f);
-        private static readonly Color MutedColor = new(0.73f, 0.66f, 0.79f);
-        private static readonly Color AccentColor = new(0.91f, 0.68f, 0.95f);
-
-        private readonly Dictionary<string, Texture2D> _menuArt = new(StringComparer.Ordinal);
-        private Font _menuFont;
-        private GUIStyle _label;
-        private GUIStyle _centeredLabel;
-        private GUIStyle _hitArea;
-        private bool _showCredits;
-        private int _page;
-        private int _optionPage;
-        private SkinSettings _picker;
-        private float _menuScale;
-        private Vector2 _menuOrigin;
-
-        private void LoadMenuArt()
-        {
-            foreach (string name in new[] { "entry", "entry_open", "panel", "credits" })
-            {
-                Texture2D texture = null;
-                try
-                {
-                    using Stream resource = typeof(Main).Assembly.GetManifestResourceStream($"SkinMenu.{name}.png")
-                        ?? throw new FileNotFoundException(name);
-                    using var bytes = new MemoryStream();
-                    resource.CopyTo(bytes);
-                    texture = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                    if (!ImageConversion.LoadImage(texture, bytes.ToArray(), true))
-                        throw new InvalidDataException(name);
-                    texture.hideFlags = HideFlags.DontUnloadUnusedAsset;
-                    texture.filterMode = FilterMode.Bilinear;
-                    texture.wrapMode = TextureWrapMode.Clamp;
-                    _menuArt.Add(name, texture);
-                }
-                catch (Exception ex)
-                {
-                    if (texture != null) UnityEngine.Object.Destroy(texture);
-                    MelonLogger.Warning($"[Bubu] 菜单图片 {name} 无法加载：{ex.Message}");
-                }
-            }
+namespace Bubu;
+public partial class Main {
+    static readonly string[] keys={"neko","bloodheir","thief","sleepy","amiya","el-clear","char_3_magic","char_1_worker"};
+    static Color C(int hex)=>new Color(((hex>>16)&255)/255f,((hex>>8)&255)/255f,(hex&255)/255f);
+    static readonly Color white=Color.white,dark=C(0x30094d),gold=C(0xffdf38),purple=C(0x6722aa),pink=C(0xe71372),muted=C(0xe3c5ff);
+    readonly Dictionary<string,Texture2D> art=new();
+    readonly Dictionary<Texture2D,IntPtr> roots=new();
+    readonly List<IntPtr> styleRoots=new();
+    void ReleaseUI(Texture2D t){
+        if(ReferenceEquals(t,null))return;
+        try{Object.Destroy(t);}finally{if(roots.Remove(t,out var h))IL2CPP.il2cpp_gchandle_free(h);}
+    }
+    readonly HashSet<string> unavailableClips=new(),shownClips=new();
+    Texture2D preview;
+    string previewKey;
+    int index,first,option,mode,popup,pressed=-1,control;
+    bool paused,closeAfter,painting,clicked;
+    float scale,ox,oy,start,freeze;
+    GUIStyle label,center;
+    Font font;
+    Vector2 mouse;
+    static string Short(string s,int max){
+        if(string.IsNullOrWhiteSpace(s))return "—";
+        s=s.Replace('\r',' ').Replace('\n',' ').Trim();
+        return s.Length>max?s.Substring(0,max-1)+"…":s;
+    }
+    static SkinOption Selected(SkinSettings r)=>r.Edited?r.ResolveDraft():r.Active??r.ResolveDraft();
+    static bool On(SkinSettings r)=>r.Edited?r.DraftEnabled && r.ResolveDraft()!=null:r.Active!=null;
+    int Dirty()=>_settings.Count(r=>r.Edited);
+    void BeginWindow(){
+        unavailableClips.Clear();_menuOpen=true;_status="";popup=0;pressed=-1;closeAfter=false;
+        ResetRows();
+        int id=ActiveIndex();
+        if(id<0)id=Array.FindIndex(_settings,x=>x.Character.Id==lastRole.Value);
+        first=0;Choose(id<0?0:id);
+    }
+    void ResetRows(){
+        foreach(var r in _settings){
+            r.DraftEnabled=r.Enabled.Value;r.DraftSelection=r.Selected.Value??"";r.Edited=false;
         }
-
-        public override void OnGUI()
-        {
-            if (!_menuAllowed || _settings == null) return;
-            EnsureMenuStyles();
-
-            float top = Mathf.Max(12, Screen.height * 0.075f);
-            float availableHeight = Screen.height - top - 12;
-            _menuScale = Mathf.Min(1, Mathf.Min((Screen.width - 24) / PanelWidth, availableHeight / (PanelHeight + 43)));
-            if (_menuScale <= 0) return;
-            _menuOrigin = new Vector2(Screen.width - 18 * _menuScale - PanelWidth * _menuScale,
-                top + 43 * _menuScale);
-
-            if (DrawEntry())
-            {
-                _menuOpen = !_menuOpen;
-                if (_menuOpen) ResetMenuDraft();
+    }
+    void EndWindow(bool remember){
+        _menuOpen=false;holdEntry=opening=closeAfter=_applyQueued=false;popup=0;pressed=-1;
+        swallowUntil=remember?Time.frameCount+2:-1;
+        if(remember) Remember();
+        FreePreview();
+        foreach(var k in art.Keys.Where(k=>k!="entry").ToArray()){
+            ReleaseUI(art[k]);art.Remove(k);
+        }
+    }
+    void Remember(){
+        try{lastRole.Value=_settings[index].Character.Id;_category.SaveToFile(false);}
+        catch(Exception e){MelonLogger.Warning("[Bubu] 菜单偏好保存失败 "+e.Message);}
+    }
+    void AfterApply(){
+        if(closeAfter && Dirty()==0)EndWindow(true);
+        closeAfter=false;
+    }
+    void Back(){
+        pressed=-1;
+        if(popup!=0){popup=0;return;}
+        if(Dirty()>0)popup=2;else EndWindow(true);
+    }
+    void Choose(int k){
+        index=k;first=Math.Clamp(first,Math.Max(0,k-7),Math.Min(k,Math.Max(0,_settings.Length-8)));
+        var r=_settings[k];var id=r.Character.Skins.IndexOf(Selected(r));
+        option=id<0?0:(id+1)/2;Play(0);
+    }
+    void Play(int m){mode=m;paused=false;start=Time.realtimeSinceStartup;FreePreview();}
+    void EditAt(int k,SkinOption skin){
+        var r=_settings[k];var prev=Selected(r);
+        r.DraftEnabled=skin!=null;r.DraftSelection=(skin??prev)?.Id??r.DraftSelection;
+        r.Edited=r.DraftEnabled!=(r.Active!=null) || (skin!=null && r.Active!=skin);
+        if(!r.Edited){r.DraftSelection=r.Selected.Value??"";r.DraftEnabled=r.Enabled.Value;}
+        _status="";Choose(k);
+    }
+    void FreePreview(){ReleaseUI(preview);preview=null;previewKey=null;}
+    Texture2D Load(string key,bool file=false){
+        Texture2D t=null;
+        try{
+            using Stream st=file?File.OpenRead(key):typeof(Main).Assembly.GetManifestResourceStream("Bubu.UI."+key+".png");
+            if(st==null||st.Length<24||st.Length>8388608)throw new InvalidDataException("PNG 大小异常");
+            var data=new byte[(int)st.Length];int off=0;
+            while(off<data.Length){int n=st.Read(data,off,data.Length-off);if(n<=0)throw new EndOfStreamException();off+=n;}
+            if(file){
+                uint U(int p)=>System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(p,4));
+                if(U(0)!=0x89504e47||U(4)!=0x0d0a1a0a||U(12)!=0x49484452||U(16) is 0 or >2048||U(20) is 0 or >2048)
+                    throw new InvalidDataException("预览须为不超过 2048² 的 PNG");
             }
-            if (!_menuOpen) return;
-            if (_showCredits)
-            {
-                DrawCredits(availableHeight);
+            t=new Texture2D(2,2,TextureFormat.RGBA32,false);
+            if(!ImageConversion.LoadImage(t,data,true))throw new InvalidDataException("PNG 无法解码");
+            t.name="__bubu_ui";t.wrapMode=TextureWrapMode.Clamp;t.filterMode=FilterMode.Bilinear;
+            t.hideFlags=HideFlags.DontUnloadUnusedAsset;roots.Add(t,IL2CPP.il2cpp_gchandle_new(t.Pointer,false));return t;
+        }catch(Exception e){if(t!=null)Object.Destroy(t);MelonLogger.Warning("[Bubu] 预览 "+key+" "+e.Message);return null;}
+    }
+    Texture2D Art(string key){
+        if(!art.TryGetValue(key,out var t))art[key]=t=Load(key);
+        return t;
+    }
+    Rect R(float x,float y,float w,float h)=>new Rect(ox+x*scale,oy+y*scale,w*scale,h*scale);
+    void Fill(Rect rect,Color c){
+        if(!painting)return;var old=GUI.color;GUI.color=c;GUI.DrawTexture(rect,Texture2D.whiteTexture);GUI.color=old;
+    }
+    void Box(float x,float y,float w,float h,Color c)=>Fill(R(x,y,w,h),c);
+    void Pic(string key,float x,float y,float w,float h){
+        if(!painting)return;var t=Art(key);if(t!=null)GUI.DrawTexture(R(x,y,w,h),t);
+    }
+    void Text(float x,float y,float w,float h,string str,int size,Color c,bool mid=false){
+        if(!painting)return;
+        var g=mid?center:label;g.fontSize=Mathf.RoundToInt(size*scale);g.normal.textColor=c;
+        GUI.Label(R(x,y,w,h),str,g);
+    }
+    bool Hit(float x,float y,float w,float h){
+        int id=++control;
+        if(clicked||_applyQueued||!R(x,y,w,h).Contains(mouse))return false;
+        var e=Event.current;
+        if(e.button!=0)return false;
+        if(e.type==EventType.MouseDown)pressed=id;
+        if(e.type==EventType.MouseUp && pressed==id){pressed=-1;return clicked=true;}
+        return false;
+    }
+    bool Btn(float x,float y,float w,float h,string name,bool active=false){
+        bool over=R(x,y,w,h).Contains(mouse);
+        Box(x,y,w,h,active?gold:over?C(0x9640da):purple);
+        Text(x,y,w,h,name,19,active?dark:white,true);return Hit(x,y,w,h);
+    }
+    public override void OnGUI(){
+        if(!_menuAllowed||!guarded||_settings==null)return;
+        var e=Event.current;var kind=e.type;
+        if(kind==EventType.Layout)return;
+        painting=kind==EventType.Repaint;mouse=e.mousePosition;clicked=false;control=0;
+        int depth=GUI.depth;var color=GUI.color;
+        try{
+            GUI.depth=-9000;GUI.color=white;
+            if(!_menuOpen){
+                var entry=Entry();
+                if(painting && Art("entry")!=null)GUI.DrawTexture(entry,Art("entry"));
+                if(kind==EventType.MouseDown && e.button==0 && entry.Contains(mouse) && Time.frameCount>swallowUntil){holdEntry=true;pressed=0;e.Use();}
+                else if(kind==EventType.MouseUp && e.button==0 && pressed==0){
+                    pressed=-1;opening=entry.Contains(mouse);swallowUntil=Time.frameCount+2;e.Use();
+                }
                 return;
             }
-
-            Fill(0, 0, PanelWidth, PanelHeight, BorderColor);
-            Fill(1, 1, PanelWidth - 2, PanelHeight - 2, PanelColor);
-            if (_picker != null)
-                DrawSkinPicker();
-            else
-                DrawCharacterList();
-        }
-
-        private void EnsureMenuStyles()
-        {
-            if (_label != null) return;
-            try { _menuFont = Font.CreateDynamicFontFromOSFont("Microsoft YaHei", 20); }
-            catch (Exception ex) { MelonLogger.Warning($"[Bubu] 菜单字体不可用：{ex.Message}"); }
-            _label = new GUIStyle(GUI.skin.label)
-            {
-                alignment = TextAnchor.MiddleLeft,
-                clipping = TextClipping.Clip,
-                richText = false
-            };
-            if (_menuFont != null) _label.font = _menuFont;
-            _centeredLabel = new GUIStyle(_label) { alignment = TextAnchor.MiddleCenter };
-            _hitArea = new GUIStyle();
-        }
-
-        private bool DrawEntry()
-        {
-            const int x = 284;
-            const int y = -43;
-            if (_menuArt.TryGetValue(_menuOpen ? "entry_open" : "entry", out Texture2D image))
-            {
-                if (Event.current.type == EventType.Repaint)
-                    GUI.DrawTexture(MenuRect(x, y, 256, 34), image);
-                return Hit(x, y, 256, 34);
+            if(label==null){
+                try{font=Font.CreateDynamicFontFromOSFont("Microsoft YaHei",24);}catch{}
+                label=new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleLeft,clipping=TextClipping.Clip,richText=false,fontStyle=FontStyle.Bold};
+                if(font!=null)label.font=font;
+                center=new GUIStyle(label){alignment=TextAnchor.MiddleCenter};
+                styleRoots.Add(IL2CPP.il2cpp_gchandle_new(label.Pointer,false));
+                styleRoots.Add(IL2CPP.il2cpp_gchandle_new(center.Pointer,false));
+                if(font!=null)styleRoots.Add(IL2CPP.il2cpp_gchandle_new(font.Pointer,false));
             }
-            return Button(x, y, 256, 34, _menuOpen ? "关闭换肤" : "角色换肤");
-        }
-
-        private void DrawCharacterList()
-        {
-            Text(25, 18, 445, 44, "角色换肤", 30, TextColor);
-            if (Button(474, 24, 42, 35, "×")) { _menuOpen = false; return; }
-            Text(25, 65, 490, 28, "选择皮肤，再用开关切换原版", 17, MutedColor);
-
-            for (int i = 0; i < RowsPerPage; i++)
-            {
-                int index = _page * RowsPerPage + i;
-                if (index >= _settings.Length) break;
-                DrawCharacterRow(_settings[index], index, 106 + i * 90);
+            float fit=Mathf.Min(Screen.width/1280f,Screen.height/720f);
+            scale=fit*Mathf.Clamp(.78f/Mathf.Max(.001f,fit),.64f,.74f)*(smallMode.Value?.84f:1);
+            ox=Screen.width*.5f-640*scale;oy=Screen.height*.5f-360*scale;
+            if(kind==EventType.KeyDown&&e.keyCode==KeyCode.Escape){if(!_applyQueued)Back();return;}
+            Fill(new Rect(0,0,Screen.width,Screen.height),new Color(.055f,0,.14f,.62f));
+            Pic("shell",-12,-12,1304,754);
+            Pic("title",368,0,544,75);
+            Pic("custom",188,6,170,40);
+            if(popup!=0){Dialog();return;}
+            if(Hit(188,6,170,40)){popup=3;libraryPage=0;folderMessage="";return;}
+            if(Hit(0,0,164,56)){Back();return;}
+            if(Hit(1088,0,192,56)){popup=1;return;}
+            if(Btn(966,6,110,40,smallMode.Value?"◇ 中窗":"◇ 小窗")){smallMode.Value=!smallMode.Value;return;}
+            if(kind==EventType.ScrollWheel){
+                int dir=Math.Sign(e.delta.y);pressed=-1;
+                if(R(32,80,440,565).Contains(mouse)) first=Math.Clamp(first+dir,0,Math.Max(0,_settings.Length-8));
+                if(R(498,80,750,560).Contains(mouse)) option=Math.Clamp(option+dir,0,_settings[index].Character.Skins.Count/2);
             }
-            DrawPagination(_page, _settings.Length, RowsPerPage, 558, page => _page = page);
-            Fill(25, 612, 490, 1, BorderColor);
-            if (Button(25, 631, 119, 40, "说明与署名") && _menuArt.ContainsKey("credits"))
-                _showCredits = true;
-            string status = _status;
-            if (status.Length == 0 && Array.Exists(_settings, row => row.Edited)) status = "有改动待应用";
-            Text(153, 630, 224, 42, status, 16, MutedColor);
-            if (Button(388, 631, 128, 40, "应用", true)) _applyQueued = true;
+            DrawRows();DrawPane();Footer();
+        }catch(Exception ex){
+            MelonLogger.Warning("[Bubu] 窗口异常，已恢复游戏输入 "+ex);if(_menuOpen){EndWindow(false);swallowUntil=Time.frameCount+2;}else guarded=false;
+        }finally{
+            GUI.color=color;GUI.depth=depth;
+            if(kind==EventType.MouseUp)pressed=-1;
+            if((_menuOpen||clicked||Time.frameCount<=swallowUntil)&&e.type!=EventType.Used&&(e.isMouse||e.isKey||kind==EventType.ScrollWheel))e.Use();
         }
-
-        private void DrawCharacterRow(SkinSettings row, int index, float y)
-        {
-            Fill(25, y, 490, 82, CardColor);
-            _menuArt.TryGetValue("panel", out Texture2D portraitSheet);
-            bool hasPortrait = index < 5 && portraitSheet != null;
-            float left = 40;
-            if (hasPortrait)
-            {
-                left = 134;
-                if (Event.current.type == EventType.Repaint)
-                {
-                    float cropY = 122 + index * 126;
-                    Rect portrait = MenuRect(38, y + 9, 83, 64);
-                    float scaleX = portrait.width / 124;
-                    float scaleY = portrait.height / 96;
-                    GUI.BeginGroup(portrait);
-                    try
-                    {
-                        GUI.DrawTexture(new Rect(-36 * scaleX, -cropY * scaleY, 540 * scaleX, 870 * scaleY), portraitSheet);
+    }
+    void DrawRows(){
+        bool paging=_settings.Length>8;
+        float dy=paging?61:65.875f;
+        for(int n=0;n<8&&n+first<_settings.Length;n++){
+            int k=n+first;var r=_settings[k];var ch=r.Character;
+            float y=97+n*dy;bool active=index==k;
+            var skin=Selected(r);bool on=On(r);
+            bool hover=R(48,y,408,dy-5).Contains(mouse);
+            Pic(active?"selected":"row",48,y,408,dy-5);
+            if(hover)Box(52,y+4,400,dy-13,new Color(1,1,1,.1f));
+            int id=Array.IndexOf(keys,ch.Id);
+            if(on && skin?.IsPreset==true && id>=0) Pic("head"+id,52,y+4,95,dy-13);
+            else {
+                Box(54,y+5,90,dy-15,dark);
+                Text(54,y+5,90,dy-15,on?"自定义":"原版",17,muted,true);
+            }
+            Text(154,y+2,212,29,Short(ch.Name,11),ch.Name.Length>9?17:21,white);
+            Text(154,y+28,215,dy-34,(r.Edited?"◆ ":"")+(on?Short(skin?.Name,12):"原版"),17,r.Edited?gold:muted);
+            float sy=y+dy*.5f-19;
+            Pic(on?"on":"off",367,sy,77,34);
+            
+            if(Hit(48,y,311,dy-5))Choose(k);
+            if(Hit(361,y,94,dy-5)){
+                if(on)EditAt(k,null);
+                else if(skin!=null)EditAt(k,skin);
+                else{Choose(k);_status="请在右侧选择皮肤";}
+            }
+        }
+        if(paging){
+            if(Btn(48,586,90,35,"▲"))first=Math.Max(0,first-8);
+            Text(142,586,220,35,$"{first+1} – {first+8} / {_settings.Length}",18,white,true);
+            if(Btn(364,586,92,35,"▼"))first=Math.Min(_settings.Length-8,first+8);
+        }
+    }
+    bool MotionButton(int x,int width,string title,bool selected){Pic(selected?"chosen":"pill",x,440,width,40);Text(x,440,width,40,title,18,selected?dark:white,true);return Hit(x,440,width,40);} void DrawPane(){
+        var r=_settings[index];var ch=r.Character;var skin=On(r)?Selected(r):null;
+        int id=skin?.IsPreset==true?Array.IndexOf(keys,ch.Id):-1;
+        Pic(id>=0?"card"+id:"neutral",510,97,722,403);
+        if(id>=0){
+            var group=Clips[id];mode=Math.Clamp(mode,0,group.Length-1);var cl=group[mode];
+            if(painting){
+                string key="anim"+id+"_"+mode;
+                bool drawn=false;
+                if(!unavailableClips.Contains(key)){
+                    try{
+                        if(previewKey!=key){FreePreview();previewKey=key;preview=Load(key);}
+                        if(preview!=null){
+                            float dt=paused?freeze:Time.realtimeSinceStartup-start;
+                            int frame=(int)(Math.Max(0,dt)/cl.Seconds)%cl.Frames;
+                            int rows=(cl.Frames+cl.Columns-1)/cl.Columns;
+                            var box=R(835,119,359,359);
+                            float edge=Mathf.Round(box.width);
+                            GUI.BeginGroup(new Rect(Mathf.Round(box.x),Mathf.Round(box.y),edge,edge));
+                            try{
+                                GUI.DrawTexture(new Rect(-(frame%cl.Columns)*edge,-(frame/cl.Columns)*edge,
+                                    cl.Columns*edge,rows*edge),preview);
+                            }finally{GUI.EndGroup();}
+                            drawn=true;
+                            if(shownClips.Add(key))MelonLogger.Msg("[Bubu] 1.7.0 预览首帧已提交 "+key);
+                        }else unavailableClips.Add(key);
+                    }catch(Exception err){
+                        unavailableClips.Add(key);
+                        MelonLogger.Warning("[Bubu] 1.7.0 单项预览降级 "+key+" "+err);
                     }
-                    finally { GUI.EndGroup(); }
+                }
+                if(!drawn)Pic("head"+id,877,215,259,150);
+            }
+            for(int j=0;j<group.Length;j++)
+                if(MotionButton(527+j*83,81,group[j].Name,j==mode))Play(j);
+            if(MotionButton(527+group.Length*83,52,paused?"▶":"Ⅱ",false)){
+                if(paused) start=Time.realtimeSinceStartup-freeze;else freeze=Time.realtimeSinceStartup-start;
+                paused=!paused;
+            }
+        }else{
+            Text(537,160,288,40,skin==null?"游戏默认":"◆ 自定义皮肤",22,gold);
+            Text(537,205,291,74,Short(skin?.Name??"原版",13),skin==null?48:23,white);
+            Box(537,302,246,45,dark);Text(543,302,234,45,Short(ch.Name,12),19,white);
+            if(painting){
+                if(skin!=null && previewKey==null){
+                    var source=skin.Textures.FirstOrDefault()?.FilePath;
+                    previewKey=source==null?"":Path.Combine(Path.GetDirectoryName(source),"preview.png");
+                    if(File.Exists(previewKey))preview=Load(previewKey,true);
+                }
+                if(skin!=null && preview!=null)GUI.DrawTexture(R(856,144,316,311),preview,ScaleMode.ScaleToFit);
+                else{
+                    Text(854,233,314,74,skin==null?"游戏默认外观":"自定义外观",31,dark,true);
+                    Text(854,307,314,44,skin==null?"": "未提供可用的预览图",18,dark,true);
                 }
             }
-
-            SkinOption selected = ChoiceToRemember(row);
-            string current = !row.DraftEnabled || selected == null ? "原版" : SkinLabel(selected);
-            if (!row.Edited && row.Active != selected) current = row.Active == null ? "原版" : SkinLabel(row.Active);
-            Text(left, y + 7, 360 - left, 28, row.Character.Name, 20, TextColor);
-            if (Button(left, y + 39, 360 - left, 33, current + "  ›", alignLeft: true))
-                OpenPicker(row);
-            bool on = row.DraftEnabled && selected != null && (row.Edited || row.Active != null);
-            if (Button(378, y + 39, 118, 33, on ? "已开启" : "已关闭", on))
-            {
-                if (on)
-                    Edit(row, false, selected.Id);
-                else if (selected != null)
-                    Edit(row, true, selected.Id);
-                else
-                    OpenPicker(row);
-            }
         }
-
-        private void OpenPicker(SkinSettings row)
-        {
-            _picker = row;
-            _optionPage = 0;
+        int pages=ch.Skins.Count/2+1;option=Math.Clamp(option,0,pages-1);
+        Text(516,504,365,42,"已保存 · "+Short(r.Active?.Name??"原版",14),18,muted);
+        if(pages>1){
+            if(Btn(927,506,78,35,"◀"))option=(option+pages-1)%pages;
+            Text(1008,506,136,35,$"{option+1} / {pages}",18,white,true);
+            if(Btn(1146,506,84,35,"▶"))option=(option+1)%pages;
+        }else Text(1000,503,226,42,r.Edited?"◆ 待应用":"选择外观",18,r.Edited?gold:white,true);
+        for(int n=0;n<2;n++){
+            int j=option*2+n;if(j>ch.Skins.Count)break;
+            var pick=j==0?null:ch.Skins[j-1];bool chosen=pick==skin;
+            float x=510+366*n;bool over=R(x,550,356,72).Contains(mouse);
+            Pic(chosen?"picked":"choice",x,550,356,72);
+            if(over)Box(x+4,554,348,64,new Color(1,1,1,.09f));
+            Text(x+16,554,295,34,Short(pick?.Name??"原版",15),21,white);
+            Text(x+16,586,324,30,pick==null?"关闭换肤，保留上次选择":pick.IsPreset?(index>=5?"内置预设 · 战斗小人":"内置预设"):"自定义 · "+Short(pick.Id,20),16,muted);
+            if(chosen)Text(x+301,561,48,46,"✓",30,gold,true);
+            if(Hit(x,550,356,72))EditAt(index,pick);
         }
-
-        private void DrawSkinPicker()
-        {
-            SkinSettings row = _picker;
-            Text(25, 18, 384, 43, row.Character.Name, 28, TextColor);
-            if (Button(416, 24, 100, 35, "返回")) { _picker = null; return; }
-            Text(25, 66, 490, 28, "挑选要使用的皮肤", 17, MutedColor);
-
-            bool original = !row.DraftEnabled || row.ResolveDraft() == null || (!row.Edited && row.Active == null);
-            if (Button(25, 108, 490, 45, "原版", original, alignLeft: true))
-            {
-                Edit(row, false, ChoiceToRemember(row)?.Id ?? row.DraftSelection);
-                _picker = null;
-                return;
-            }
-
-            var skins = row.Character.Skins;
-            for (int i = 0; i < OptionsPerPage; i++)
-            {
-                int index = _optionPage * OptionsPerPage + i;
-                if (index >= skins.Count) break;
-                SkinOption skin = skins[index];
-                bool selected = !original && (row.Edited ? row.ResolveDraft() : row.Active) == skin;
-                if (Button(25, 165 + i * 60, 490, 48, SkinLabel(skin), selected, alignLeft: true))
-                {
-                    Edit(row, true, skin.Id);
-                    _picker = null;
-                    return;
-                }
-            }
-            DrawPagination(_optionPage, skins.Count, OptionsPerPage, 618, page => _optionPage = page);
-        }
-
-        private void DrawPagination(int page, int count, int perPage, float y, Action<int> changePage)
-        {
-            int pages = (count + perPage - 1) / perPage;
-            if (pages <= 1) return;
-            if (page > 0 && Button(25, y, 102, 34, "上一页")) changePage(page - 1);
-            Text(174, y, 192, 34, $"{page + 1} / {pages}", 16, MutedColor, true);
-            if (page + 1 < pages && Button(413, y, 102, 34, "下一页")) changePage(page + 1);
-        }
-
-        private void DrawCredits(float availableHeight)
-        {
-            _menuScale = Mathf.Min(_menuScale, (availableHeight - 43 * _menuScale) / CreditsHeight);
-            _menuOrigin.x = Screen.width - (PanelWidth + 18) * _menuScale;
-            if (Event.current.type == EventType.Repaint)
-                GUI.DrawTexture(MenuRect(0, 0, PanelWidth, CreditsHeight), _menuArt["credits"]);
-            if (Hit(335, 795, 180, 45)) _showCredits = false;
-            if (Hit(485, 22, 44, 44)) _menuOpen = false;
-        }
-
-        private static string SkinLabel(SkinOption skin) => (skin.IsPreset ? "预设 · " : "自定义 · ") + skin.Name;
-
-        private static SkinOption ChoiceToRemember(SkinSettings row) =>
-            (!row.Edited ? row.Active : null) ?? row.ResolveDraft();
-
-        private void Edit(SkinSettings row, bool enabled, string selection)
-        {
-            row.DraftEnabled = enabled;
-            row.DraftSelection = selection ?? "";
-            row.Edited = true;
-            _status = "";
-        }
-
-        private void ResetMenuDraft()
-        {
-            _showCredits = false;
-            _picker = null;
-            _status = "";
-            foreach (SkinSettings row in _settings)
-            {
-                row.DraftEnabled = row.Enabled.Value;
-                row.DraftSelection = row.Selected.Value ?? "";
-                row.Edited = false;
-            }
-        }
-
-        private Rect MenuRect(float x, float y, float width, float height) =>
-            new(_menuOrigin.x + x * _menuScale, _menuOrigin.y + y * _menuScale,
-                width * _menuScale, height * _menuScale);
-
-        private bool Hit(float x, float y, float width, float height) =>
-            GUI.Button(MenuRect(x, y, width, height), "", _hitArea);
-
-        private void Fill(float x, float y, float width, float height, Color color)
-        {
-            if (Event.current.type != EventType.Repaint) return;
-            Color previous = GUI.color;
-            GUI.color = color;
-            GUI.DrawTexture(MenuRect(x, y, width, height), Texture2D.whiteTexture);
-            GUI.color = previous;
-        }
-
-        private void Text(float x, float y, float width, float height, string value, int size, Color color, bool centered = false)
-        {
-            if (Event.current.type != EventType.Repaint) return;
-            GUIStyle style = centered ? _centeredLabel : _label;
-            style.fontSize = Mathf.Max(1, Mathf.RoundToInt(size * _menuScale));
-            style.normal.textColor = color;
-            GUI.Label(MenuRect(x, y, width, height), value, style);
-        }
-
-        private bool Button(float x, float y, float width, float height, string value, bool active = false, bool alignLeft = false)
-        {
-            bool hovered = MenuRect(x, y, width, height).Contains(Event.current.mousePosition);
-            Color background = active ? AccentColor : hovered ? BorderColor : CardColor;
-            Fill(x, y, width, height, BorderColor);
-            Fill(x + 1, y + 1, width - 2, height - 2, background);
-            float inset = alignLeft ? 12 : 0;
-            Text(x + inset, y, width - inset, height, value, 17, active ? PanelColor : TextColor, !alignLeft);
-            return Hit(x, y, width, height);
+    }
+    void Footer(){
+        int n=Dirty();var change=n>0;
+        Text(43,662,432,53,_status!=""?_status:change?$"◆ {n} 个角色待应用":$"已开启换肤   {_settings.Count(On)} / {_settings.Length}",20,change?gold:white);
+        Pic(change?"accept":"saved",475,643,330,77);
+        Text(485,649,310,71,_applyQueued?"保存中…":change?$"应用并保存 ({n})":"✓ 已保存",24,change?C(0x185944):muted,true);
+        if(Hit(485,649,310,71)&&change)_applyQueued=true;
+        if(change){if(Btn(1060,666,171,43,"撤销更改")){ResetRows();Choose(index);_status="已撤销更改";}}
+        else Text(1060,666,171,43,"撤销更改",19,muted,true);
+    }
+    void Dialog(){
+        Box(0,0,1280,720,new Color(.06f,0,.16f,.78f));
+        if(popup==3){DrawLibrary();return;}
+        if(popup==1){
+            Box(165,34,950,652,purple);Box(173,42,934,636,dark);
+            Text(208,52,860,54,"BuBu   /   Muse Dash Custom Skins   1.7.0",29,gold);
+            string[] lines={
+            "关于 BuBu",
+            "BuBu 是由布布西里独立开发的《喵斯快跑》非官方角色换肤 Mod。",
+            "因为非常喜欢这款游戏，希望能为大家带来更多有趣的角色与不同的视觉体验，",
+            "所以制作了这个项目。我会在自己有限的时间和精力下持续更新，也希望有更多",
+            "喜欢《喵斯快跑》的小伙伴能够参与进来，一起制作和分享自己喜欢的角色。",
+            "免费发布",
+            "本 Mod 完全免费，作者从未对下载及使用收取费用。",
+            "如果你遇到了付费下载或其他收费渠道，请勿付款。",
+            "皮肤与素材说明",
+            "支持内置作者预设及玩家自定义皮肤。部分皮肤采用贴图修改与重新绘制的方式",
+            "制作，部分皮肤包含自定义骨骼、网格及动画调整。原游戏、角色形象及第三方",
+            "素材的相关权利归各自权利人所有。本作品为非官方同人创作，仅供学习与交流，",
+            "请勿用于商业用途。部分美术素材包含 AI 辅助生成内容。",
+            "制作与感谢",
+            "程序开发、皮肤制作与维护　布布西里（BuBuXiLi）",
+            "重音 Teto 皮肤　原图集创作者 Akrswoop　补全与完善 布布西里",
+            "欢迎一起创作",
+            "如果你也有喜欢的角色，或者希望尝试制作属于自己的皮肤，欢迎参与交流。",
+            "我也愿意与大家分享制作过程中使用的工具和积累的经验。希望你们喜欢～ (❁´◡❁)"};
+            for(int j=0;j<lines.Length;j++) Text(208,109+j*26,873,26,lines[j],18,lines[j].Length<=10?gold:white);
+            if(Btn(532,615,216,46,"返回换肤",true))popup=0;
+        }else{
+            Box(260,125,760,470,purple);Box(267,132,746,456,dark);
+            Text(315,157,655,48,$"还有 {Dirty()} 个角色未保存",28,gold);
+            int j=0;foreach(var row in _settings.Where(a=>a.Edited).Take(8))
+                Text(315,211+35*j++,659,35,Short(row.Character.Name,11)+"    "+Short(row.Active?.Name??"原版",10)+" → "+Short(On(row)?Selected(row)?.Name:"原版",10),18,white);
+            if(Btn(309,513,195,50,"继续编辑"))popup=0;
+            if(Btn(539,513,195,50,"放弃修改")){ResetRows();EndWindow(true);}
+            if(Btn(769,513,195,50,"保存并关闭",true)){popup=0;_applyQueued=closeAfter=true;}
         }
     }
 }

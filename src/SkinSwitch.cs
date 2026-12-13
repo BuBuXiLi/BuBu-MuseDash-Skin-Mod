@@ -46,7 +46,7 @@ namespace Bubu
 
         private void InitializeSkins(SkinCatalog catalog)
         {
-            _category = MelonPreferences.CreateCategory("BubuSkins", "BuBu");
+            _category = MelonPreferences.CreateCategory("BubuSkins", "Muse Dash Custom Skins");
             _settings = catalog.Characters.Select(character => new SkinSettings(character, _category)).ToArray();
             foreach (SkinSettings settings in _settings)
             {
@@ -67,11 +67,13 @@ namespace Bubu
             RefreshActiveTextures();
             MelonLogger.Msg("[Bubu] 当前换肤：" + string.Join("，", _settings.Select(row =>
                 $"{row.Character.Name}={row.Active?.Name ?? "原版"}")));
-            LoadMenuArt();
+            InitializeWindow();
         }
 
         public override void OnSceneWasLoaded(int buildIndex, string sceneName)
         {
+            _logPieberryRenderer = sceneName == "GameMain";
+            NecoSpine._logNecoRenderer = sceneName == "GameMain";
             switch (sceneName)
             {
                 case "UISystem_PC":
@@ -80,7 +82,7 @@ namespace Bubu
                 case "Loading":
                 case "GameMain":
                     _menuAllowed = false;
-                    _menuOpen = false;
+                    EndWindow(false);
                     _applyQueued = false;
                     break;
             }
@@ -90,14 +92,16 @@ namespace Bubu
 
         public override void OnUpdate()
         {
-            if (_settings == null) return;
+            if (_settings == null) return; PollWindow();
             if (_applyQueued)
             {
                 _applyQueued = false;
-                if (_menuAllowed) ApplyPreferences();
+                if (_menuAllowed) { ApplyPreferences(); AfterApply(); }
             }
             if (Time.unscaledTime < _nextScan || !Application.isFocused || Time.timeScale == 0f) return;
 
+            LogPieberryBattleRenderer();
+            NecoSpine.LogNecoBattleRenderer();
             ReconcileBindings();
             int changed = _activeTextures.Count > 0 ? BindLoadedMaterials() : 0;
             _scanInterval = changed > 0 ? 0.8f : Mathf.Min(2.5f, _scanInterval + 0.35f);
@@ -159,6 +163,12 @@ namespace Bubu
         private bool TryLoadSkin(SkinOption skin)
         {
             if (skin == null || _loadedSkins.ContainsKey(skin)) return true;
+            if (skin.IsPreset && skin.Textures.Any(entry => entry.Target == PieberryTarget || entry.Target == NecoTarget))
+            {
+                // This preset supplies its own Spine atlas and material.
+                _loadedSkins.Add(skin, new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase));
+                return true;
+            }
 
             var textures = new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase);
             string source = "";
@@ -175,10 +185,12 @@ namespace Bubu
                     texture.name = "__mdsrc_" + entry.Target;
                 }
                 _loadedSkins.Add(skin, textures);
+                loadErrors.Remove(skin);
                 return true;
             }
             catch (Exception ex)
             {
+                if(!skin.IsPreset)loadErrors[skin]=ex.Message;
                 foreach (Texture2D texture in textures.Values) UnityEngine.Object.Destroy(texture);
                 MelonLogger.Warning($"[Bubu] 跳过皮肤 {skin.Name} 中的文件 {source}：{ex.Message}");
                 return false;
