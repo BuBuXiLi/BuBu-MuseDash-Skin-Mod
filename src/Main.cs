@@ -4,7 +4,7 @@ using System.Linq;
 using MelonLoader;
 using MelonLoader.Utils;
 
-[assembly: MelonInfo(typeof(Bubu.Main), "Muse Dash Custom Skins", "1.7.0", "BuBuXiLi")]
+[assembly: MelonInfo(typeof(Bubu.Main), "Muse Dash Custom Skins", "1.7.2", "BuBuXiLi")]
 [assembly: MelonGame("PeroPeroGames", "MuseDash")]
 
 namespace Bubu
@@ -20,6 +20,7 @@ namespace Bubu
             BuildLibrary(customRoot,catalog);
             InstallPieberryHooks();
             NecoSpine.InstallNecoHooks(this);
+            A18Spine.Install(this);
             MelonLogger.Msg($"[Bubu] 就绪 · {catalog.Characters.Count} 个角色 · {catalog.Characters.Sum(character => character.Skins.Count)} 套皮肤");
         }
     }

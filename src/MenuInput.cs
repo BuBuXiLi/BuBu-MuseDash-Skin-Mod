@@ -56,8 +56,8 @@ public partial class Main {
             foreach(var n in new[]{"Loop","SendSubmit","GetButtonUpFromUI","GetButtonDownFromUI","GetButtonFromUI","GetAxisFromUI"})
                 Hook(typeof(InputManager),n,nameof(GateGameInput));
             guarded=true;
-            MelonLogger.Msg("[Bubu] 1.7.0 UI · 入口与菜单输入拦截已注册");
-        }catch(Exception e){MelonLogger.Warning("[Bubu] 1.7.0 菜单输入隔离未就绪，禁用窗口，保留换肤。"+e);}
+            MelonLogger.Msg("[Bubu] 1.7.2 UI · 入口与菜单输入拦截已注册");
+        }catch(Exception e){MelonLogger.Warning("[Bubu] 1.7.2 菜单输入隔离未就绪，禁用窗口，保留换肤。"+e);}
     }
     void PollWindow(){
         if(!_menuAllowed || !guarded)return;
@@ -81,7 +81,7 @@ public partial class Main {
                 string.Equals(target,tex.Target,StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(target,tex.Target+"_SkeletonData",StringComparison.OrdinalIgnoreCase))));
             if(found<0)found=Array.FindIndex(_settings,row=>row.Character.Name==info.cosName||row.Character.Name==info.cosName+info.characterName);
-            MelonLogger.Msg($"[Bubu] 1.7.0 当前角色 {index} / {target} → {found}");
+            MelonLogger.Msg($"[Bubu] 1.7.2 当前角色 {index} / {target} → {found}");
             return found;
         }catch(Exception e){MelonLogger.Warning("[Bubu] 默认浏览上次角色："+e.Message);return -1;}
     }

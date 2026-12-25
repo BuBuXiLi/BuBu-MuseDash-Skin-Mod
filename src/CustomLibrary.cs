@@ -20,7 +20,7 @@ public partial class Main {
         validCount=library.Count;
         roleCount=library.Select(x=>x.Role).Distinct().Count();
         foreach(var failure in catalog.Failures)library.Add((-1,null,failure.Folder,failure.Reason));
-        MelonLogger.Msg($"[Bubu] 1.7.0 自定义皮肤 {validCount} 套 / {roleCount} 个角色 / 扫描失败 {catalog.Failures.Count}");
+        MelonLogger.Msg($"[Bubu] 1.7.2 自定义皮肤 {validCount} 套 / {roleCount} 个角色 / 扫描失败 {catalog.Failures.Count}");
     }
     void DrawLibrary(){
         const int perPage=4;
@@ -52,7 +52,7 @@ public partial class Main {
                 if(row!=null && Btn(908,y+5,136,41,"定位 ›",true)){
                     Choose(item.Role);option=(row.Character.Skins.IndexOf(item.Skin)+1)/2;
                     popup=0;
-                    MelonLogger.Msg($"[Bubu] 1.7.0 定位 {row.Character.Id} / {item.Skin.Id} / 第 {option+1} 页");
+                    MelonLogger.Msg($"[Bubu] 1.7.2 定位 {row.Character.Id} / {item.Skin.Id} / 第 {option+1} 页");
                     return;
                 }
                 if(error!=null && R(222,y,680,51).Contains(mouse))Text(226,368,828,39,Short(error,46),16,gold);

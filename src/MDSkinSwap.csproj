@@ -7,7 +7,7 @@
     <AssemblyName>bubu</AssemblyName>
     <Product>Muse Dash Custom Skins</Product>
     <Authors>BuBuXiLi</Authors>
-    <Version>1.7.0</Version>
+    <Version>1.7.2</Version>
     <Description>《喵斯快跑》角色外观包，支持内置预设和独立安装的自定义皮肤。</Description>
     <RootNamespace>Bubu</RootNamespace>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
@@ -21,6 +21,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="A18/A18-Cosmic-Solo.atlas;A18/A18-Cosmic-Solo.skel;A18/char_9_amiya.png;A18/amiya_spine_trial_a18.png" LogicalName="Bubu.A18.%(Filename)%(Extension)" />
     <EmbeddedResource Include="UI\*.png" LogicalName="Bubu.UI.%(Filename)%(Extension)" />
     <EmbeddedResource Include="PresetArt\char_7_clear.png" LogicalName="Bubu.PresetAtlas.char_7_clear.png" />
     <EmbeddedResource Include="PresetArt\char_3_magic.png;PresetArt\char_3_magic.skel;PresetArt\char_3_magic.atlas;PresetArt\char_1_worker.png;PresetArt\char_1_worker.skel;PresetArt\char_1_worker.atlas"

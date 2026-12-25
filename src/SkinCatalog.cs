@@ -30,6 +30,7 @@ namespace Bubu
 
         internal SkinOption Resolve(string savedId)
         {
+            if (Id == "amiya" && savedId == "@a18-r13") savedId = SkinOption.PresetId;
             if (savedId.Length > 0)
                 return Skins.Find(skin => skin.Id == savedId);
             if (ImportedId != null)
@@ -61,7 +62,7 @@ namespace Bubu
             new("sleepy", "梦游少女", "SleepyEnabled", "黑白梦游", new[] {
                 "char_1_sleepy", "char_1_sleep_fail", "1_sleepy_main_show", "1_sleepy_main_show_hexie",
                 "1_sleepy_victory", "1_sleepy_victory_hexie" }),
-            new("amiya", "阿米娅", "AmiyaEnabled", "玉米阿米娅", new[] { "char_9_amiya" }),
+            new("amiya", "阿米娅", "AmiyaEnabled", "寰宇独奏", new[] { "char_9_amiya" }),
             new("el-clear", "El_Clear", null, "EL=FAIL R29", new[] { "char_7_clear" }),
             new("char_3_magic", "魔法师玛莉嘉", null, "派莓", new[] { "char_3_magic" }),
             new("char_1_worker", "打工战士凛", null, "猫姬", new[] { "char_1_worker" })
@@ -74,6 +75,12 @@ namespace Bubu
             var presets = ReadPresetResource("Bubu.Presets.pak", warn, optional: true) ?? baseline;
             foreach (SkinCharacter character in catalog.Characters)
             {
+                // Preserve the unmodified legacy pack for old-PAK comparison only.
+                if (character.Id == "amiya")
+                {
+                    character.Skins.Add(new SkinOption(SkinOption.PresetId,character.PresetName,Array.Empty<SkinTexture>()));
+                    continue;
+                }
                 var textures = character.PresetTargets.Select(target =>
                     new SkinTexture(target, ReadPresetAtlas(target, presets), null)).ToArray();
                 if (textures.Any(texture => texture.EmbeddedPng == null))

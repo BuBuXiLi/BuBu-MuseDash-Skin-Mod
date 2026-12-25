@@ -244,11 +244,11 @@ public partial class Main {
                                     cl.Columns*edge,rows*edge),preview);
                             }finally{GUI.EndGroup();}
                             drawn=true;
-                            if(shownClips.Add(key))MelonLogger.Msg("[Bubu] 1.7.0 预览首帧已提交 "+key);
+                            if(shownClips.Add(key))MelonLogger.Msg("[Bubu] 1.7.2 预览首帧已提交 "+key);
                         }else unavailableClips.Add(key);
                     }catch(Exception err){
                         unavailableClips.Add(key);
-                        MelonLogger.Warning("[Bubu] 1.7.0 单项预览降级 "+key+" "+err);
+                        MelonLogger.Warning("[Bubu] 1.7.2 单项预览降级 "+key+" "+err);
                     }
                 }
                 if(!drawn)Pic("head"+id,877,215,259,150);
@@ -290,7 +290,7 @@ public partial class Main {
             Pic(chosen?"picked":"choice",x,550,356,72);
             if(over)Box(x+4,554,348,64,new Color(1,1,1,.09f));
             Text(x+16,554,295,34,Short(pick?.Name??"原版",15),21,white);
-            Text(x+16,586,324,30,pick==null?"关闭换肤，保留上次选择":pick.IsPreset?(index>=5?"内置预设 · 战斗小人":"内置预设"):"自定义 · "+Short(pick.Id,20),16,muted);
+            Text(x+16,586,324,30,pick==null?"关闭换肤，保留上次选择":pick.IsPreset?(index>=5 || ch.Id=="amiya"?"内置预设 · 战斗小人":"内置预设"):"自定义 · "+Short(pick.Id,20),16,muted);
             if(chosen)Text(x+301,561,48,46,"✓",30,gold,true);
             if(Hit(x,550,356,72))EditAt(index,pick);
         }
@@ -309,7 +309,7 @@ public partial class Main {
         if(popup==3){DrawLibrary();return;}
         if(popup==1){
             Box(165,34,950,652,purple);Box(173,42,934,636,dark);
-            Text(208,52,860,54,"BuBu   /   Muse Dash Custom Skins   1.7.0",29,gold);
+            Text(208,52,860,54,"BuBu   /   Muse Dash Custom Skins   1.7.2",29,gold);
             string[] lines={
             "关于 BuBu",
             "BuBu 是由布布西里独立开发的《喵斯快跑》非官方角色换肤 Mod。",

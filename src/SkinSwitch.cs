@@ -73,6 +73,7 @@ namespace Bubu
         public override void OnSceneWasLoaded(int buildIndex, string sceneName)
         {
             _logPieberryRenderer = sceneName == "GameMain";
+            A18Spine.Scene(sceneName);
             NecoSpine._logNecoRenderer = sceneName == "GameMain";
             switch (sceneName)
             {
@@ -102,6 +103,7 @@ namespace Bubu
 
             LogPieberryBattleRenderer();
             NecoSpine.LogNecoBattleRenderer();
+            A18Spine.Report();
             ReconcileBindings();
             int changed = _activeTextures.Count > 0 ? BindLoadedMaterials() : 0;
             _scanInterval = changed > 0 ? 0.8f : Mathf.Min(2.5f, _scanInterval + 0.35f);
@@ -154,6 +156,7 @@ namespace Bubu
             ReconcileBindings();
             _scanInterval = 0.8f;
             _nextScan = 0;
+            A18Spine.Sweep();
             _status = "已应用并保存";
             if (updates.Count > 0)
                 MelonLogger.Msg("[Bubu] 已保存：" + string.Join("，", updates.Select(update =>
@@ -163,7 +166,7 @@ namespace Bubu
         private bool TryLoadSkin(SkinOption skin)
         {
             if (skin == null || _loadedSkins.ContainsKey(skin)) return true;
-            if (skin.IsPreset && skin.Textures.Any(entry => entry.Target == PieberryTarget || entry.Target == NecoTarget))
+            if (skin.IsPreset && (skin.Textures.Count == 0 || skin.Textures.Any(entry => entry.Target == PieberryTarget || entry.Target == NecoTarget)))
             {
                 // This preset supplies its own Spine atlas and material.
                 _loadedSkins.Add(skin, new Dictionary<string, Texture2D>(StringComparer.OrdinalIgnoreCase));
